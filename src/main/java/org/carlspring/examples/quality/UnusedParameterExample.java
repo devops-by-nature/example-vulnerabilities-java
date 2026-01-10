@@ -10,7 +10,7 @@ public class UnusedParameterExample
 
     public String greeting(String firstName, String lastName)
     {
-        return "Hello!";
+        return "Hello, " + firstName + " " + lastName + "!";
     }
 
 }
