@@ -16,7 +16,7 @@ permissions:
  security-events: write
  
 jobs: 
- build: 
+  build: 
    runs-on: ubuntu-latest 
    steps: 
      # On PRs, check out the head commit (not the merge commit) so coverage 
