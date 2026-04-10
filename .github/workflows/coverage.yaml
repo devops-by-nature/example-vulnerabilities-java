@@ -10,7 +10,10 @@ on:
    branches: [main] 
  
 permissions: 
- contents: read 
+ contents: read
+ # Required for coverage upload. Will be reduced to code-quality:write
+ # once that permission scope is available (github/code-scanning#22168).
+ security-events: write
  
 jobs: 
  build: 
@@ -50,63 +53,20 @@ jobs:
  
  # Separate job with minimal permissions for the coverage upload. 
  # Skipped for fork PRs since the artifact won't be uploaded. 
- upload-coverage: 
-   needs: build 
-   if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }} 
-   runs-on: ubuntu-latest 
-   permissions: 
-     contents: read 
-     # TODO: Reduce to `code-quality: write` once that permission scope ships. 
-     security-events: write 
-   steps: 
-     - name: Download coverage artifact 
-       uses: actions/download-artifact@v4 
-       with: 
-         name: cobertura-report 
- 
-     # Upload the coverage report to GitHub. On PRs we include the PR number 
-     # so coverage can be associated with the pull request. The coverage 
-     # report is gzipped and base64-encoded for transport. We build a JSON 
-     # file and pass it via --input to avoid hitting the OS argument length 
-     # limit on large coverage reports. 
-     - name: Upload coverage report 
-       env: 
-         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} 
-       run: | 
-        # Use the PR head SHA on pull requests, since github.sha points to 
-        # the merge commit. For PRs, use pull_request_number instead of ref 
-        # per the API requirements (oneOf constraint). 
-        if [ "${{ github.event_name }}" = "pull_request" ]; then 
-          COMMIT_OID="${{ github.event.pull_request.head.sha }}" 
-        else 
-          COMMIT_OID="${{ github.sha }}" 
-          REF="${{ github.ref }}" 
-        fi 
- 
-        gzip -c cobertura.xml | base64 -w 0 > coverage_b64.txt 
+  upload-coverage:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cobertura-report
 
-        if [ "${{ github.event_name }}" = "pull_request" ]; then 
-          # For PRs: use pull_request_number, not ref 
-          jq -n \\ 
-            --arg commit_oid "$COMMIT_OID" \\ 
-            --rawfile coverage_report coverage_b64.txt \\ 
-            --arg language_name "Java" \\ 
-            --arg label "code-coverage/jacoco" \\ 
-            --argjson pull_request_number ${{ github.event.pull_request.number }} \\ 
-            '{commit_oid: $commit_oid, pull_request_number: $pull_request_number, coverage_report: $coverage_report, language_name: $language_name, label: $label}' \\ 
-            > body.json 
-        else 
-          # For pushes: use ref, not pull_request_number 
-          jq -n \\ 
-            --arg commit_oid "$COMMIT_OID" \\ 
-            --arg ref "$REF" \\ 
-            --rawfile coverage_report coverage_b64.txt \\ 
-            --arg language_name "Java" \\ 
-            --arg label "code-coverage/jacoco" \\ 
-            '{commit_oid: $commit_oid, ref: $ref, coverage_report: $coverage_report, language_name: $language_name, label: $label}' \\ 
-            > body.json 
-        fi 
-
-        gh api --method PUT /repos/${{ github.repository }}/code-coverage/report \\ 
-          --input body.json
-          
+      - uses: code-quality-org/upload-code-coverage-action@main
+        with:
+          file: cobertura.xml
+          language: Java
+          label: code-coverage/jacoco
